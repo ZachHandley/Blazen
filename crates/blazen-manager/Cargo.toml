@@ -1,0 +1,109 @@
+[package]
+name = "blazen-manager"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+description = "VRAM-aware model manager with LRU eviction for the Blazen workflow engine"
+
+[dependencies]
+blazen-llm.workspace = true
+tokio = { version = "1", default-features = false, features = ["sync"] }
+tracing.workspace = true
+async-trait.workspace = true
+blazen-llm-mistralrs = { workspace = true, optional = true }
+blazen-llm-candle = { workspace = true, optional = true }
+blazen-llm-llamacpp = { workspace = true, optional = true }
+blazen-local-llm = { workspace = true }
+blazen-model-cache = { workspace = true, optional = true }
+hf-hub = { workspace = true, features = ["tokio"], optional = true }
+serde_json = { workspace = true, optional = true }
+serde = { workspace = true, features = ["derive"], optional = true }
+blazen-train = { workspace = true, optional = true }
+candle-core = { workspace = true, optional = true }
+candle-nn = { workspace = true, optional = true }
+futures-util.workspace = true
+blazen-net.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+tokio = { version = "1", default-features = false, features = ["rt", "rt-multi-thread"] }
+
+[dev-dependencies]
+serde_json.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread"] }
+
+[features]
+# Opt-in real-weights integration tests under `tests/live_models.rs`. Disabled
+# by default; enabled in the Forgejo `live-models` job. Pulls in the three
+# local-completion backends plus the model-cache downloader. The inner-crate
+# `engine` features still need separate enabling at the command line because
+# blazen-llm does not currently forward them (pending PR1.5 feature redesign).
+live-models = [
+    "dep:blazen-llm-mistralrs",
+    "dep:blazen-llm-candle",
+    "dep:blazen-llm-llamacpp",
+    "dep:blazen-model-cache",
+    "blazen-llm-mistralrs/engine",
+    "blazen-llm-candle/engine",
+    "blazen-llm-llamacpp/engine",
+    # Activate the LocalModel trait bridges in blazen-llm so the
+    # tests/live_models.rs harness can register providers via
+    # `Arc<dyn LocalModel>`. Without these, the bridge files in
+    # blazen-llm/src/backends/{mistralrs,candle_llm,llamacpp}.rs are
+    # cfg-gated out and the trait impl is missing.
+    "blazen-llm/mistralrs",
+    "blazen-llm/candle-llm",
+    "blazen-llm/llamacpp",
+    "hf-loader",
+    "training",
+]
+# Top-level `ModelManager::load_from_hf` convenience verb plus the
+# `hf_loader::detect_layout` helper. Enabling it activates the
+# hf-hub-backed siblings probe and the serde glue that parses the HF
+# `/api/models/{repo}` JSON. Backend providers are pulled in by their
+# individual `*-provider` features (or transitively via `live-models`);
+# without any provider feature `load_from_hf` returns
+# `BlazenError::Unsupported` naming the missing feature.
+hf-loader = ["dep:hf-hub", "dep:serde_json", "dep:serde"]
+# Individual backend toggles so callers that only want one engine
+# (e.g. mistralrs-only Cloudflare deployment) don't drag the others in.
+mistralrs-provider = [
+    "dep:blazen-llm-mistralrs",
+    "blazen-llm-mistralrs/engine",
+    "blazen-llm/mistralrs",
+]
+candle-provider = [
+    "dep:blazen-llm-candle",
+    "blazen-llm-candle/engine",
+    "blazen-llm/candle-llm",
+]
+llamacpp-provider = [
+    "dep:blazen-llm-llamacpp",
+    "blazen-llm-llamacpp/engine",
+    "blazen-llm/llamacpp",
+]
+# Local LoRA fine-tuning via `ModelManager::train_lora`. Pulls in
+# `blazen-train` with its default `engine` feature plus candle for the
+# `VarMap` / `Device` construction the wrapper performs; without this
+# feature the verb is compiled out entirely.
+training = [
+    "dep:blazen-train",
+    "blazen-train/blazen-llm-interop",
+    "dep:candle-core",
+    "dep:candle-nn",
+]
+# Multi-GPU / multi-node distributed training. Lights up the optional
+# `distributed: Option<DistributedConfig>` parameter on `train_grpo` /
+# `train_ppo` and wraps the inner trainer in the matching
+# `AllReduce{Grpo,Ppo}Trainer` from `blazen-train::distributed`. Pulls in
+# the gRPC ring transport stack via `blazen-train/distributed`.
+distributed = [
+    "training",
+    "blazen-train/distributed",
+]
+
+[lints]
+workspace = true

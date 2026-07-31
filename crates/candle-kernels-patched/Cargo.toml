@@ -1,0 +1,20 @@
+[package]
+name = "candle-kernels"
+version = "0.10.2"
+edition = "2021"
+
+description = "CUDA kernels for Candle (Blazen nvcc-optional patch)"
+repository = "https://github.com/huggingface/candle"
+keywords = ["blas", "tensor", "machine-learning"]
+categories = ["science"]
+license = "MIT OR Apache-2.0"
+
+[lib]
+name = "candle_kernels"
+path = "src/lib.rs"
+
+[dependencies]
+
+[build-dependencies]
+cc = "1"
+cudaforge = "0.1.2"

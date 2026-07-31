@@ -1,0 +1,25 @@
+# SYNTHESIZED by scripts/mirror-public.sh for the public snapshot.
+# Only the `[target.*]` tables of the upstream .cargo/config.toml are
+# reproduced here: they are public linker workarounds that
+# `--all-features` builds need on Linux (duplicate ggml symbols +
+# libgomp). The upstream file's registry/patch tables are internal.
+
+[target.x86_64-unknown-linux-gnu]
+rustflags = [
+    "-C", "link-arg=-Wl,--allow-multiple-definition",
+    "-C", "link-arg=-Wl,--push-state,--no-as-needed,-lgomp,--pop-state",
+]
+rustdocflags = [
+    "-C", "link-arg=-Wl,--allow-multiple-definition",
+    "-C", "link-arg=-Wl,--push-state,--no-as-needed,-lgomp,--pop-state",
+]
+
+[target.aarch64-unknown-linux-gnu]
+rustflags = [
+    "-C", "link-arg=-Wl,--allow-multiple-definition",
+    "-C", "link-arg=-Wl,--push-state,--no-as-needed,-lgomp,--pop-state",
+]
+rustdocflags = [
+    "-C", "link-arg=-Wl,--allow-multiple-definition",
+    "-C", "link-arg=-Wl,--push-state,--no-as-needed,-lgomp,--pop-state",
+]

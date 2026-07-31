@@ -1,0 +1,173 @@
+[package]
+name = "blazen-node"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+description = "Node.js bindings for the Blazen workflow engine"
+# Foreign-ecosystem binding crate (napi cdylib → npm); NOT a crates.io product.
+# Nothing in the public crates.io closure depends on it.
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+blazen-core.workspace = true
+blazen-events.workspace = true
+blazen-llm.workspace = true
+blazen-llm-core.workspace = true
+blazen-local-llm.workspace = true
+blazen-manager.workspace = true
+blazen-memory.workspace = true
+blazen-model-cache.workspace = true
+blazen-embed-tract = { workspace = true, optional = true }
+blazen-pipeline.workspace = true
+blazen-prompts.workspace = true
+blazen-telemetry = { workspace = true, features = ["history", "spans"] }
+chrono.workspace = true
+elid = { version = "0.4.51", default-features = false, features = ["embeddings"] }
+napi.workspace = true
+napi-derive.workspace = true
+tokio-stream.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_yml.workspace = true
+async-trait.workspace = true
+base64.workspace = true
+bytes.workspace = true
+futures-util.workspace = true
+tracing.workspace = true
+tracing-subscriber = { workspace = true, features = ["env-filter"] }
+uuid.workspace = true
+blazen-train = { workspace = true, optional = true }
+tokenizers = { workspace = true, optional = true }
+candle-core = { workspace = true, optional = true }
+blazen-3d = { version = "0.0.0-dev", path = "../blazen-3d", default-features = false, optional = true }
+blazen-audio-music = { workspace = true, optional = true }
+blazen-audio = { workspace = true, optional = true }
+blazen-audio-vc = { workspace = true, optional = true }
+blazen-audio-codec = { workspace = true, optional = true }
+blazen-net.workspace = true
+
+[features]
+default = []
+# Exact BPE token counting via tiktoken-rs (forwarded to blazen-llm).
+tiktoken = ["blazen-llm/tiktoken"]
+# Local inference backends (feature-gated, populated per-phase)
+embed = ["blazen-llm/embed"]
+fastembed = ["blazen-llm/embed", "dep:blazen-embed-fastembed"]
+tract = ["dep:blazen-embed-tract"]
+candle-embed = ["blazen-llm/candle-embed"]
+mistralrs = ["blazen-llm/mistralrs"]
+llamacpp = ["blazen-llm/llamacpp"]
+candle-llm = ["blazen-llm/candle-llm"]
+diffusion = ["blazen-llm/diffusion"]
+whispercpp = ["blazen-llm/whispercpp"]
+tts = ["blazen-llm/tts"]
+audio-music              = ["blazen-llm/audio-music", "dep:blazen-audio-music", "dep:blazen-audio"]
+audio-music-musicgen     = ["audio-music", "blazen-llm/audio-music-musicgen", "blazen-audio-music/musicgen"]
+audio-music-audiogen     = ["audio-music-musicgen", "blazen-audio-music/audiogen"]
+audio-stt-whisper-streaming = ["blazen-llm/audio-stt-whisper-streaming"]
+audio-stt-faster-whisper = ["blazen-llm/audio-stt-faster-whisper"]
+audio-tts-bark = ["blazen-llm/audio-tts-bark"]
+audio-tts-spark = ["blazen-llm/audio-tts-spark"]
+# Neural audio codec backend handle (EnCodec 24 kHz). Forwards into the
+# `blazen-llm/audio-codec` re-export surface and pulls the concrete
+# `EncodecBackend` for the `CodecBackendHandle` Node binding.
+audio-codec = ["blazen-llm/audio-codec", "dep:blazen-audio-codec", "dep:blazen-audio"]
+audio-codec-encodec = ["audio-codec", "blazen-llm/audio-codec-encodec", "blazen-audio-codec/encodec"]
+audio-vc = ["blazen-llm/audio-vc", "dep:blazen-audio-vc", "dep:blazen-audio"]
+audio-vc-rvc = ["audio-vc", "blazen-llm/audio-vc-rvc", "blazen-audio-vc/rvc"]
+# 3D-pipeline bridge surface (HTTP-proxy backend forwards to upstream 3D services).
+threed = ["blazen-llm/threed", "dep:blazen-3d"]
+threed-compat-proxy = ["threed", "blazen-llm/threed-compat-proxy", "blazen-3d/compat-proxy"]
+# Native TripoSR single-image-to-3D backend (candle-based; downloads
+# weights from Hugging Face). Forwards into the `blazen-llm/triposr`
+# bridge feature.
+triposr = ["threed", "blazen-llm/triposr", "blazen-3d/triposr"]
+# `ModelManager.loadFromHf` auto-backend selection via the Hugging Face Hub
+# metadata probe. Forwards to `blazen-manager/hf-loader`.
+hf-loader = ["blazen-manager/hf-loader"]
+# Wasi feature alias for Cloudflare Workers / Deno / Node-fallback (wasm32-
+# wasip1* via napi-rs wasi runtime). Pulls everything the wasi target
+# supports EXCEPT exact token counting: distributed peer (HTTP/JSON client),
+# OTLP-HTTP + Langfuse exporters via the host-registered HttpClient.
+# `tiktoken` is intentionally OFF here — its embedded BPE tables dominate the
+# wasm bundle (measured: dropping tiktoken takes the wasi binary from 4.93 to
+# 1.83 MiB gzipped, 14M -> 6.8M raw), which blows the Cloudflare Workers bundle
+# budget. Callers who need exact BPE counts on a Worker install the
+# `@blazen-dev/blazen-wasm32-wasi-tiktoken` variant (built with the
+# `wasi-tiktoken` alias below) and remap it via a package-manager override.
+# Without it, `TokenCounter` falls back to the always-compiled `EstimateCounter`
+# heuristic, and the `TiktokenCounter` class throws an actionable "install the
+# -tiktoken build" error (see src/types/tokens.rs).
+# Excludes `tract` (blazen-embed-tract still pulls reqwest's wasm-bindgen
+# path on wasm32, which requires a browser host that napi-rs's wasi runtime
+# doesn't provide), `prometheus` (no listener on wasi), and all native C/C++
+# inference backends (llama.cpp, ort-sys, candle, any-tts, whisper).
+# Note: `embed` is intentionally excluded — `blazen-embed`'s facade
+# unconditionally pulls in `blazen-embed-fastembed` (and ort-sys C++ runtime)
+# on non-musl targets.
+wasi = ["distributed-http", "otlp-http", "langfuse"]
+# Opt-in Workers variant: the lean `wasi` surface plus exact `tiktoken` BPE
+# counting. Published as `@blazen-dev/blazen-wasm32-wasi-tiktoken`. Larger wasm
+# bundle; only for Workers that need exact token counts and have budget for it.
+wasi-tiktoken = ["wasi", "tiktoken"]
+local-all = ["embed", "fastembed", "tract", "candle-embed", "mistralrs", "llamacpp", "candle-llm", "diffusion", "whispercpp", "tts", "tiktoken", "distributed", "otlp", "prometheus", "langfuse", "audio-music-musicgen", "audio-music-audiogen", "audio-stt-faster-whisper", "audio-tts-spark", "audio-codec-encodec", "audio-vc-rvc", "hf-loader", "training"]
+# Distributed peer-to-peer execution (cross-node sub-workflow invocation).
+# Native: gRPC client+server via tonic.
+distributed = ["blazen-core/distributed", "blazen-peer/server", "blazen-peer/client"]
+# Wasi: HTTP/JSON client via host-registered HttpClient (no tonic).
+distributed-http = ["blazen-core/distributed", "blazen-peer/http-transport"]
+# Telemetry exporters
+otlp = ["blazen-telemetry/otlp"]
+otlp-http = ["blazen-telemetry/otlp-http"]
+prometheus = ["blazen-telemetry/prometheus"]
+langfuse = ["blazen-telemetry/langfuse"]
+# Local LoRA fine-tuning via `ModelManager.trainLora`. Pulls in
+# `blazen-train` (engine + interop with blazen-llm error type) plus
+# `tokenizers` for the `JsonlDataset` Node wrapper that loads a
+# tokenizer.json from disk, and `candle-core` for device parsing.
+training = [
+    "dep:blazen-train",
+    "blazen-train/engine",
+    "blazen-train/blazen-llm-interop",
+    "dep:tokenizers",
+    "dep:candle-core",
+    "blazen-manager/training",
+]
+blazen-3d = ["dep:blazen-3d"]
+blazen-audio-vc = ["dep:blazen-audio-vc"]
+
+[build-dependencies]
+napi-build = "2"
+syn = { workspace = true }
+quote = { workspace = true }
+proc-macro2 = { workspace = true }
+
+[lints]
+workspace = true
+
+[target.'cfg(unix)'.dependencies]
+openssl-sys = { version = "0.9", features = ["vendored"] }
+
+[target.'cfg(not(target_os = "wasi"))'.dependencies]
+blazen-llm = { workspace = true, features = ["reqwest"] }
+blazen-memory-valkey = { workspace = true, features = ["redis-tcp", "upstash"] }
+blazen-peer = { workspace = true, features = ["server", "client", "http-transport"] }
+blazen-persist = { workspace = true, features = ["redb", "valkey"] }
+blazen-controlplane = { workspace = true, default-features = false, features = ["client", "model-client"] }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+tonic = { workspace = true }
+
+[target.'cfg(target_os = "wasi")'.dependencies]
+blazen-memory-valkey = { version = "0.0.0-dev", path = "../blazen-memory-valkey", default-features = false, features = ["upstash"] }
+blazen-peer = { version = "0.0.0-dev", path = "../blazen-peer", default-features = false, features = ["http-transport"] }
+tokio = { version = "1", default-features = false, features = ["sync", "macros", "io-util", "rt", "time"] }
+
+[target.'cfg(not(target_env = "musl"))'.dependencies]
+blazen-embed-fastembed = { workspace = true, optional = true }

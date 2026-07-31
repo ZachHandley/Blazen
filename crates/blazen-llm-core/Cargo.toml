@@ -1,0 +1,113 @@
+[package]
+name = "blazen-llm-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+description = "Core LLM primitives for the Blazen workflow engine (traits, HTTP, providers, content)"
+build = "build.rs"
+
+[build-dependencies]
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+
+[features]
+default = ["content-detect"]
+reqwest = ["dep:reqwest"]
+tiktoken = ["dep:tiktoken-rs"]
+# Magic-number-based file-type detection for the content store. Adds the
+# `infer` dependency. Disable for footprint-sensitive embedded targets;
+# detection then falls back to extension + MIME hints.
+content-detect = ["dep:infer"]
+tsify = ["dep:tsify-next", "dep:wasm-bindgen"]
+pyo3-serde = ["dep:pythonize", "dep:pyo3"]
+# Compute capability surfaces gated in compute/ + providers/capabilities.rs +
+# error.rs. The request/result/error DTOs these cfg-blocks name now live in
+# the `blazen-media-types` leaf crate (a non-optional dep below), so these are
+# marker features with no `dep:` edge — they exist only so the `blazen-llm`
+# facade's `blazen-llm-core/threed` (etc.) feature-forwarding still resolves
+# and so the capability surface stays gated. The heavy engine backends live in
+# the `blazen-llm` facade. Splitting the media types into the leaf is what
+# broke the `blazen-llm-core` <-> `blazen-audio-music`/`blazen-3d`/
+# `blazen-audio-vc` dependency cycle (those crates depend on blazen-llm-core to
+# implement its compute traits).
+threed = []
+# Music/SFX: MusicProvider::{stream_generate_music,stream_generate_sfx} +
+# the `MusicError` From impl (type from `blazen-media-types`).
+audio-music = []
+# Voice conversion: VcProvider::stream_convert_pcm + the `VcError` From impl
+# (type from `blazen-media-types`).
+audio-vc = []
+
+[dependencies]
+blazen-events.workspace = true
+blazen-local-llm.workspace = true
+async-trait.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { version = "1", default-features = false, features = ["sync", "macros"] }
+tokio-util = { workspace = true, features = ["io"] }
+futures-util.workspace = true
+futures-core.workspace = true
+tracing.workspace = true
+bytes.workspace = true
+chrono.workspace = true
+reqwest = { workspace = true, optional = true }
+tiktoken-rs = { version = "0.11", optional = true }
+tsify-next = { version = "0.5", features = ["js", "json"], optional = true }
+wasm-bindgen = { workspace = true, optional = true }
+pythonize = { version = "0.28", optional = true }
+pyo3 = { version = "0.28", optional = true }
+base64 = { workspace = true }
+infer = { workspace = true, optional = true }
+uuid.workspace = true
+# Shared media DTO leaf crate. Holds the 3D / music / voice-conversion
+# request/result/error types this crate re-exports for its capability traits
+# (compute/requests.rs, compute/results.rs, lib.rs) and the `From<…Error> for
+# BlazenError` impls in error.rs. Pure leaf (serde + thiserror) — depending on
+# it instead of `blazen-3d`/`blazen-audio-music`/`blazen-audio-vc` is what
+# breaks the dependency cycle (those crates depend on blazen-llm-core).
+blazen-media-types.workspace = true
+chrono-tz = "0.10.4"
+blazen-net.workspace = true
+
+# Timer/runtime features only on native targets (mio doesn't support any wasm32 target)
+[target.'cfg(not(any(target_os = "wasi", target_arch = "wasm32")))'.dependencies]
+tokio = { version = "1", default-features = false, features = ["rt", "time", "fs", "io-util"] }
+
+# Browser WASM only (not WASIp2 -- WASIp2 has no JS runtime).
+# `web-sys`, `uuid["js"]`, and `getrandom["js"]` all transitively pull
+# `wasm-bindgen`, which the wasi build cannot satisfy (no JS shim host),
+# so they live in the browser-only block.
+[target.'cfg(all(target_arch = "wasm32", not(target_os = "wasi")))'.dependencies]
+wasm-bindgen.workspace = true
+wasm-bindgen-futures.workspace = true
+js-sys.workspace = true
+web-sys = { workspace = true, features = [
+    "Request",
+    "RequestInit",
+    "Response",
+    "Headers",
+    "Window",
+    "ReadableStream",
+    "ReadableStreamDefaultReader",
+] }
+uuid = { workspace = true, features = ["js"] }
+getrandom = { version = "0.4", features = ["wasm_js"] }
+
+# Cross-wasm32 deps (browser + wasi). web-time transparently re-exports
+# std::time on native/wasi and uses Performance.now() in the browser; the
+# source unconditionally imports `web_time::Instant` under cfg(wasm32) so
+# both wasm flavors must pull the dep. web-time does NOT pull wasm-bindgen.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+web-time = "1"
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

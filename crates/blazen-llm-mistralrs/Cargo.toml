@@ -1,0 +1,81 @@
+[package]
+name = "blazen-llm-mistralrs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+description = "Local LLM backend for Blazen using mistral.rs inference engine"
+
+[dependencies]
+blazen-model-cache = { workspace = true }
+blazen-local-llm = { workspace = true }
+async-trait.workspace = true
+tokio = { workspace = true }
+serde = { workspace = true }
+serde_json.workspace = true
+tracing.workspace = true
+thiserror.workspace = true
+futures-util.workspace = true
+tokio-stream.workspace = true
+anyhow.workspace = true
+
+# mistralrs with default-features = false compiles on all platforms (CPU-only).
+# Platform-specific acceleration is opt-in via `cuda`, `metal`, etc. features.
+mistralrs = { version = "0.8.1", optional = true, default-features = false }
+
+# Image decoding for vision message inputs. Only needed when the `engine`
+# feature is active, since mistral.rs consumes `image::DynamicImage` values
+# for multimodal requests.
+image = { version = "0.25", optional = true, default-features = false, features = [
+    "jpeg",
+    "png",
+    "gif",
+    "webp",
+    "bmp",
+    "tiff",
+    "ico",
+] }
+# base64 is non-optional: the `convert_image` helper in `model_impl` decodes
+# base64 image payloads and must compile regardless of the `engine` feature
+# (the core trait impls it backs are always present).
+base64 = { workspace = true }
+blazen-llm-core = { workspace = true }
+
+[features]
+default = []
+engine = ["dep:mistralrs", "dep:image"]
+
+# Platform-specific acceleration features.
+#
+# `cuda`, `metal`, `accelerate`, `mkl`, and `flash-attn` are intentionally
+# NO-OP marker flags at this library level -- they exist so `cargo
+# --all-features` builds identically on EVERY platform (Linux CUDA box and
+# macOS alike: none of them pull a CUDA-toolkit/nvcc build under --all-features),
+# and so downstream binary crates know which features to enable directly on
+# `mistralrs`. Activating e.g. `mistralrs/metal` on Linux, `mistralrs/cuda`
+# without an NVIDIA GPU, or `mistralrs/flash-attn` without nvcc is a hard
+# compile error (candle backend guards / FlashAttention-2 nvcc kernel build).
+# To actually turn one on, declare `mistralrs` as a direct dependency in your
+# **binary crate** with the desired feature; Cargo's feature unification merges
+# it with the `engine` dep here:
+#
+#   [dependencies]
+#   mistralrs = { version = "0.8.1", default-features = false, features = ["cuda"] }
+#   # or features = ["flash-attn"] -- needs CUDA >= 11.8 + compute capability >= 8.0
+#   #   (Ampere/Hopper/Ada; Turing sm_75 cannot compile flash-attn).
+#
+# flash-attn was historically a real forwarder (`mistralrs/flash-attn`), but
+# that builds FA-2 kernels via nvcc at compile time, which breaks
+# `--all-features` on macOS / any host without a CUDA toolkit. Demoted to a
+# marker so the workspace `--all-features` gate is portable; opt in directly
+# on `mistralrs` as above.
+cuda = ["engine"]
+metal = ["engine"]
+accelerate = ["engine"]
+mkl = ["engine"]
+flash-attn = ["cuda"]
+
+[lints]
+workspace = true

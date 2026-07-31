@@ -1,0 +1,28 @@
+[package]
+name = "blazen-audio"
+description = "Capability-agnostic shared types and traits for Blazen's audio engine crates (TTS, STT, music, codec, voice conversion)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+# Provides `blazen_media_types::VcError` for the `From<VcError> for AudioError`
+# impl in `error.rs`. That conversion used to live in `blazen-audio-vc` but
+# became an orphan-rule violation once `VcError` moved into the leaf crate, so
+# it lives here where `AudioError` is the local type. Pure-leaf dep (serde +
+# thiserror), no cycle.
+blazen-media-types.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }

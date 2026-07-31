@@ -1,0 +1,86 @@
+[package]
+name = "blazen-3d"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Multi-backend 3D-pipeline crate for Blazen (texturizer, rigger, refiner, animator capability traits)"
+
+[dependencies]
+async-trait.workspace = true
+base64 = { workspace = true, optional = true }
+blazen-llm-core = { workspace = true, optional = true }
+blazen-media-types.workspace = true
+candle-core = { workspace = true, optional = true }
+candle-nn = { workspace = true, optional = true }
+futures-core.workspace = true
+hf-hub = { workspace = true, features = ["ureq"], optional = true }
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"], optional = true }
+isosurface = { version = "0.0.4", optional = true }
+reqwest = { workspace = true, features = ["multipart"], optional = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true, optional = true }
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt"], optional = true }
+
+[features]
+default = []
+# `compat-proxy` enables the `Compat3dProvider` HTTP-proxy backend at
+# `src/backends/compat.rs`. The backend POSTs multipart requests to a
+# configurable upstream and decodes base64-wrapped binary responses, so
+# enabling it pulls in `reqwest` (with the `multipart` feature) and
+# `base64`.
+compat-proxy = ["dep:reqwest", "dep:base64", "dep:serde_json"]
+# `triposr` enables the native TripoSR single-image-to-3D backend at
+# `src/backends/triposr/`. Wave T.1 ships the scaffolding (placeholder
+# modules + `TripoSrBackend` struct); Wave T.2 lands the real DINOv2
+# image encoder + triplane transformer + NeRF/SDF field + marching
+# cubes mesh extraction. Bundles the triplane + marching-cubes 3D
+# primitives locally (`src/backends/triposr/{triplane,marching_cubes}.rs`)
+# and pulls in `candle-core` (tensor runtime) + `isosurface` (mesh
+# extraction).
+#
+# The `ComputeProvider` + `ThreeDGeneration` trait impls for
+# `TripoSrBackend` live in `src/model_impl.rs` (also gated on this
+# feature). They depend on `blazen-llm-core` for the compute traits and
+# media types. This is a one-way dep (`blazen-3d` -> `blazen-llm-core`):
+# `blazen-llm-core` depends on `blazen-media-types`, NOT `blazen-3d`, so
+# there is no cycle.
+triposr = [
+    "dep:blazen-llm-core",
+    "dep:base64",
+    "dep:candle-core",
+    "dep:candle-nn",
+    "dep:hf-hub",
+    "dep:image",
+    "dep:isosurface",
+    "dep:reqwest",
+    "dep:serde_json",
+    "dep:tokio",
+]
+# GPU-accelerated TripoSR. Layers the candle Metal/CUDA backend features on
+# top of `triposr` and forwards them down the candle dependency tree
+# so `Device::new_metal(0)` /
+# `cuda_if_available` resolve to a real GPU device instead of falling back to
+# CPU. Build the Metal smoke with `--features triposr-metal`.
+triposr-metal = [
+    "triposr",
+    "candle-core/metal",
+    "candle-nn/metal",
+]
+triposr-cuda = [
+    "triposr",
+    "candle-core/cuda",
+    "candle-nn/cuda",
+]
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+mockito = "1.7.2"
+serde_json.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

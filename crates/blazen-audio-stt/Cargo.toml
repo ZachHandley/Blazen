@@ -1,0 +1,203 @@
+[package]
+name = "blazen-audio-stt"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Multi-backend speech-to-text engine crate for Blazen (whisper.cpp, candle)"
+
+[dependencies]
+async-trait.workspace = true
+blazen-audio.workspace = true
+blazen-llm-core.workspace = true
+blazen-model-cache = { workspace = true, optional = true }
+candle-core = { workspace = true, optional = true }
+candle-nn = { workspace = true, optional = true }
+candle-transformers = { workspace = true, optional = true }
+futures-core.workspace = true
+futures-util.workspace = true
+hf-hub = { workspace = true, features = ["ureq"], optional = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+thiserror.workspace = true
+tokenizers = { workspace = true, optional = true }
+tokio = { workspace = true, features = ["fs", "macros", "rt", "sync"] }
+tracing.workspace = true
+tract-onnx = { workspace = true, optional = true }
+# whisper-rs with default-features = false compiles on all platforms (CPU-only).
+# Platform-specific acceleration is opt-in via `cuda`, `metal`, `coreml` features
+# below, which are intentionally NO-OP at the library level — see the
+# `cuda`/`metal`/`coreml` feature comments.
+whisper-rs = { version = "0.16", default-features = false, optional = true }
+
+# `ct2rs` (Rust bindings to CTranslate2) builds & links CTranslate2's C++
+# source (and pulls `sentencepiece-sys`, another cmake/C++ build). It does
+# not build on two of our artifact targets:
+#   - `x86_64-apple-darwin`: ct2rs 0.9.18 feeds `-mavx512f`/`-mavx`/`-mfma`
+#     to the compiler; Apple clang rejects those for `x86_64-apple-macosx`
+#     (`error: unsupported option '-mavx512f'`), so it cannot cross-compile
+#     from an Apple-silicon host.
+#   - `x86_64-pc-windows-msvc`: `sentencepiece-sys`'s cmake/MSVC build fails
+#     (`cmake --build … sentencepiece-sys … exit code 1`), breaking the
+#     uniffi/cabi windows artifacts.
+#   - `*-unknown-linux-musl` (`target_env = "musl"`): CTranslate2's vendored
+#     `spdlog` uses glibc-only `struct stat64` / `::fstat64`
+#     (`spdlog/details/os-inl.h`: `'::fstat64' has not been declared`), which
+#     do not exist on musl (musl's `off_t` is always 64-bit), so the C++
+#     build fails — breaking the musl wheel/napi artifacts.
+#
+# We therefore target-gate `ct2rs` OUT of those triples and compile the
+# `faster_whisper` backend to a runtime stub there (see
+# `src/backends/faster_whisper/decoder_stub.rs`), mirroring the precedent in
+# `blazen-embed-fastembed` for ORT. The public `FasterWhisperBackend` /
+# `FasterWhisperConfig` types — and the uniffi/cabi symbol surface that
+# depends on them — exist identically on every target; only the underlying
+# CTranslate2 inference is replaced by an `SttError::Unsupported` stub on
+# those triples.
+[target.'cfg(not(any(all(target_arch = "x86_64", target_os = "macos"), all(target_arch = "x86_64", target_os = "windows"), target_env = "musl")))'.dependencies]
+ct2rs = { version = "0.9.18", features = ["whisper"], optional = true }
+
+# `ort` (ONNX Runtime) has no prebuilt `x86_64-apple-darwin` binary as of
+# `ort-sys` 2.0.0-rc.12 (pyke dropped Intel-mac from their distribution), and
+# building ONNX Runtime from source is not viable in CI. We target-gate `ort`
+# OUT of that triple; the `whisper-streaming` VAD routes to the pure-Rust
+# `tract` engine there instead (see the target-cfg below + the `vad-ort`/
+# x86_64-apple-darwin arm in `src/backends/whisper_streaming/vad.rs`).
+# Mirrors the `ct2rs` precedent above and the `blazen-embed-fastembed` ORT stub.
+[target.'cfg(not(all(target_arch = "x86_64", target_os = "macos")))'.dependencies]
+ort = { version = "2.0.0-rc.12", optional = true }
+
+# On `x86_64-apple-darwin`, `vad-ort` cannot use ORT (gated out above), so the
+# VAD engine falls back to pure-Rust `tract`. Make `tract-onnx` available on
+# that triple regardless of the `vad-tract` feature.
+[target.'cfg(all(target_arch = "x86_64", target_os = "macos"))'.dependencies]
+tract-onnx = { workspace = true }
+
+[features]
+default = []
+
+# `live-models` gates integration tests that download real model weights
+# from HuggingFace on first run (~75 MB for whisper-tiny). Off by default
+# so `cargo test` stays hermetic; enable explicitly in CI/local runs that
+# can tolerate the network + disk cost.
+live-models = []
+
+# ---- Backend feature gates ----
+#
+# `whispercpp` enables the whisper.cpp-backed SttBackend implementation in
+# `src/backends/whispercpp.rs`. It pulls in the `whisper-rs` Rust bindings
+# (CPU-only by default — see the platform-specific features below) and
+# `blazen-model-cache` for GGML model downloads.
+whispercpp = ["dep:whisper-rs", "dep:blazen-model-cache"]
+
+# `candle` enables the Candle-backed Whisper SttBackend in
+# `src/backends/candle.rs`. Pulls in `candle-core`, `candle-nn`,
+# `candle-transformers` (which provides the Whisper model), `tokenizers`
+# (the HuggingFace Whisper tokenizer), and `hf-hub` (for downloading the
+# `openai/whisper-*` HuggingFace repos).
+#
+# Basic transcription only; LoRA adapter support is deferred to PR-WL (#38).
+candle = [
+    "dep:candle-core",
+    "dep:candle-nn",
+    "dep:candle-transformers",
+    "dep:tokenizers",
+    "dep:hf-hub",
+]
+
+# ---- Platform-specific acceleration features ----
+#
+# `cuda`, `metal`, `coreml` are intentionally NO-OP flags at the library
+# level for the whisper.cpp backend. Cargo features cannot be gated on
+# `cfg()` targets, and `--all-features` must pass on every platform.
+# Activating `whisper-rs/metal` on Linux or `whisper-rs/cuda` without an
+# NVIDIA GPU / CUDA toolkit causes hard compile errors from the whisper.cpp
+# build system.
+#
+# To enable GPU acceleration for whisper.cpp, add `whisper-rs` as a direct
+# dependency in your **binary crate** with the desired features:
+#
+#   [dependencies]
+#   whisper-rs = { version = "0.16", default-features = false, features = ["cuda"] }
+#
+# Cargo's feature unification will merge them with the `whispercpp` dep
+# here. The Candle backend selects the device via the `device` field on
+# `CandleWhisperConfig` (`Device::Cpu`, `Device::new_cuda(idx)`, or
+# `Device::new_metal(idx)`).
+cuda = ["whispercpp"]
+metal = ["whispercpp"]
+coreml = ["whispercpp"]
+
+# ---- Candle-backend GPU acceleration ----
+#
+# The `cuda` / `metal` / `coreml` features above are no-ops that only
+# document how to accelerate the *whisper.cpp* backend. The candle Whisper
+# backend (`candle` feature) reaches the GPU independently through these
+# `candle-cuda` / `candle-metal` features, which forward the GPU backend
+# across candle-core / candle-nn / candle-transformers (all three expose
+# `cuda` and `metal` on 0.10.2). Both the blocking `candle` backend and the
+# `whisper-streaming` backend (which wraps it) honour the selection via
+# `pick_device`. On a host without the CUDA toolkit the workspace
+# candle-kernels / cudarc patches compile `candle-cuda` to inert stubs, so
+# the feature graph still resolves.
+candle-cuda = [
+    "candle",
+    "candle-core/cuda",
+    "candle-nn/cuda",
+    "candle-transformers/cuda",
+]
+candle-metal = [
+    "candle",
+    "candle-core/metal",
+    "candle-nn/metal",
+    "candle-transformers/metal",
+]
+
+# `whisper-streaming` enables the low-latency streaming Whisper backend in
+# `src/backends/whisper_streaming.rs`. It builds on the Candle Whisper
+# weights (`candle` feature) and runs an embedded, control-flow-free Silero
+# VAD v5 (16 kHz) ONNX to chunk incoming audio into utterance windows.
+#
+# It requires exactly one VAD runtime backend:
+#   - `vad-ort`   — ONNX Runtime (native: macOS / Linux-gnu / Windows, CPU+GPU)
+#   - `vad-tract` — pure-Rust tract (musl / wasm, where ONNX Runtime doesn't ship)
+# `vad.rs` raises a `compile_error!` if neither is enabled. They are mutually
+# exclusive — a real artifact enables exactly one. When both are on (a CI
+# convenience like `--all-features`), the pure-Rust `vad-tract` takes
+# precedence so the VAD links no native runtime and cannot collide with the
+# other native ML libs `--all-features` pulls in (ort / ct2rs / whisper.cpp),
+# which otherwise SIGSEGVs when an ort session is created. Consumers select
+# `vad-ort` (native) or `vad-tract` (musl/wasm).
+#
+# Implements [`SttBackend::stream`]; the file-based `transcribe` returns
+# `Unsupported` (route to the `candle` backend for blocking work).
+# `dep:tract-onnx` is always pulled in: the pure-Rust `tract` engine is the
+# coexistence-safe VAD runtime, selected whenever an ORT session would crash the
+# process (co-linked with whisper.cpp / CTranslate2, or `--all-features`, or
+# x86_64-apple-darwin). See `src/backends/whisper_streaming/vad.rs`. It is
+# pure-Rust and builds on every target (incl. musl / wasm); unused (compiled but
+# dead) only in a lean `vad-ort`-only artifact.
+whisper-streaming = ["candle", "dep:tract-onnx"]
+
+# VAD runtime backends for `whisper-streaming` (see above). Both execute the
+# same embedded `assets/silero_vad_16k.onnx`; only the runtime differs.
+vad-ort = ["dep:ort"]
+vad-tract = ["dep:tract-onnx"]
+
+# `faster-whisper` enables the CTranslate2-backed Whisper SttBackend in
+# `src/backends/faster_whisper/`. Pulls in `ct2rs` (Rust bindings to
+# CTranslate2) with its `whisper` sub-feature, which in turn vendors and
+# compiles CTranslate2's C++ source on the first build (~5–10 min cold,
+# fast on incremental rebuilds). See `crates/blazen-audio-stt/README.md`
+# for system requirements (cmake ≥ 3.18, C++ toolchain, optional
+# CUDA/MKL/OpenBLAS/Accelerate for acceleration).
+faster-whisper = ["dep:ct2rs", "dep:hf-hub", "dep:blazen-model-cache"]
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt"] }

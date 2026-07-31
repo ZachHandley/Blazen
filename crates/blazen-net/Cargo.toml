@@ -1,0 +1,15 @@
+[package]
+name = "blazen-net"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Small runtime-environment probes for Blazen — outbound IPv4/IPv6 egress-preference detection (curl/AI_ADDRCONFIG-equivalent) for the reqwest/tonic clients, and CUDA-driver availability detection to guard candle/cudarc device probes on hosts without CUDA."
+
+[lints]
+workspace = true
+
+[target."cfg(any(unix, windows))".dependencies]
+libloading = "0.9.0"

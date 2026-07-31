@@ -1,0 +1,11 @@
+# SYNTHESIZED by scripts/mirror-public.sh for the public snapshot.
+# (The upstream .gitignore names internal-only artefacts.)
+target/
+node_modules/
+dist/
+__pycache__/
+*.pyc
+*.egg-info/
+*.node
+.env
+.env.*

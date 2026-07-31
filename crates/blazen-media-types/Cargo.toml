@@ -1,0 +1,32 @@
+[package]
+name = "blazen-media-types"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Shared leaf crate of media request/result/error DTOs for Blazen's 3D, music, and voice-conversion capability surfaces"
+
+[dependencies]
+serde = { workspace = true, features = ["derive"] }
+thiserror.workspace = true
+# Optional: only enabled by the media engine crates (blazen-audio-music,
+# blazen-audio-vc) so their `impl From<candle_core::Error> for MusicError /
+# VcError` conversions can live here next to the (now-foreign) error types
+# without an orphan-rule violation. This is an EXTERNAL crate, not a Blazen
+# media crate, so it does NOT reintroduce the dependency cycle this leaf
+# exists to break. Default-off keeps blazen-llm-core's edge candle-free.
+candle-core = { workspace = true, optional = true }
+
+[features]
+default = []
+# Compiles `impl From<candle_core::Error> for { MusicError, VcError }`.
+# Enabled by the home crates via `blazen-media-types/candle`.
+candle = ["dep:candle-core"]
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
